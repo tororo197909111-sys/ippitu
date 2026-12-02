@@ -84,6 +84,7 @@ body.result .cert{width:100%;max-width:520px;margin:0 auto;max-height:none;box-s
 .booklist img{width:84px;border-radius:6px;cursor:pointer}
 .booklist .info{display:grid;gap:2px;font-size:13px}.booklist .t1{font-size:15px}.booklist .t2,.booklist .t3{color:#cbbfa6;overflow:hidden;text-overflow:ellipsis}
 .booklist .acts{display:flex;gap:6px;margin-top:4px}.booklist .acts button{min-height:36px;font-size:13px;flex:none;padding:0 12px}.booklist .x{background:#111;color:#fff}
+.toast{position:fixed;left:50%;top:max(14px,env(safe-area-inset-top));transform:translateX(-50%);z-index:40;background:#efe6d2;color:#26211a;font-size:13px;padding:10px 14px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.4);width:max-content;max-width:92vw;animation:tin 4.2s ease forwards}@keyframes tin{0%{opacity:0;transform:translate(-50%,-10px)}8%,85%{opacity:1;transform:translate(-50%,0)}100%{opacity:0}}
 </style>
 </head>
 <body>
@@ -454,11 +455,16 @@ function renderShare(r,a){
 const GAME_URL='https://tororo197909111-sys.github.io/ippitu/';
 // ===== 共有（画像はあらかじめ用意しておき、タップの瞬間に共有メニューを開く）=====
 function dataURLtoFile(u,name){const b=atob(u.split(',')[1]),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return new File([a],name,{type:'image/jpeg'});}
+function toast(msg){const d=document.createElement('div');d.className='toast';d.textContent=msg;document.body.append(d);setTimeout(()=>d.remove(),4200);}
 function shareData(dataURL,text){
   const url='https://twitter.com/intent/tweet?text='+encodeURIComponent(text);
   const showSheet=()=>{const d=document.createElement('div');d.className='shot';d.innerHTML='<div class="shotin"><img alt="鑑定結果の画像"><p>画像を長押しして「写真に保存」→ 下のボタンでXを開き、写真を添付してください。</p><div class="row"><a class="btn x" target="_blank" rel="noopener">𝕏 を開く</a><button>閉じる</button></div></div>';
     d.querySelector('img').src=dataURL;d.querySelector('a').href=url;d.querySelector('button').onclick=()=>d.remove();document.body.append(d);};
-  try{const f=dataURLtoFile(dataURL,'ippitsu.jpg');if(navigator.canShare&&navigator.share&&navigator.canShare({files:[f]})){navigator.share({files:[f],text}).catch(e=>{if(!e||e.name!=='AbortError')showSheet();});return;}}catch(e){}
+  // Xは「画像＋文章」を同時に渡すと画像を落とすことがあるため、画像だけを渡し、文章はコピーしておく
+  try{const f=dataURLtoFile(dataURL,'ippitsu.jpg');if(navigator.canShare&&navigator.share&&navigator.canShare({files:[f]})){
+    navigator.share({files:[f]}).catch(e=>{if(!e||e.name!=='AbortError')showSheet();});
+    try{navigator.clipboard.writeText(text).then(()=>toast('ポスト文をコピーしました。Xの投稿画面で長押し→「ペースト」')).catch(()=>{});}catch(e){}
+    return;}}catch(e){}
   showSheet();
 }
 // ===== 名品帳：点数の高い10作品をこの端末に保存 =====
