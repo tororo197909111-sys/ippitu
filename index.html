@@ -439,6 +439,7 @@ function renderShare(r,a){
   g.font='500 24px "Noto Serif JP",serif';g.fillStyle='#8f846f';g.textBaseline='bottom';g.fillText('一筆鑑定　作：とろろ',W/2,H-24);
   return c;
 }
+const GAME_URL='https://tororo197909111-sys.github.io/ippitu/';
 function shareImage(r,a,text){
   const c=renderShare(r,a),url='https://twitter.com/intent/tweet?text='+encodeURIComponent(text);
   const showSheet=()=>{const d=document.createElement('div');d.className='shot';d.innerHTML='<div class="shotin"><img alt="鑑定結果の画像"><p>画像を長押しして「写真に保存」→ 下のボタンでXを開き、写真を添付してください。</p><div class="row"><a class="btn x" target="_blank" rel="noopener">𝕏 を開く</a><button>閉じる</button></div></div>';
@@ -488,7 +489,7 @@ function showCard(r,a){
   <p class="credit">作：とろろ　<a href="https://note.com/tororo0000" target="_blank" rel="noopener">note</a></p></div>`;
   c.querySelector('.mei').textContent=a.name;c.querySelector('.era').textContent=`推定 ${a.era}　${r.score}点・${a.rank}`;
   const pr=c.querySelector('.price');
-  const dl=c.querySelector('.evals');for(const [k,v] of evals(r)){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;dl.append(dt,dd);}c.querySelector('.sayt').textContent='「'+a.say+'」';c.querySelector('.who').textContent=a.who;c.querySelector('.gou').textContent='銘「'+a.mei+'」';c.querySelector('.prov').textContent='来歴：'+a.prov;c.querySelector('.note').textContent='所見：'+a.note;$('post').onclick=()=>shareImage(r,a,share+'#一筆鑑定');
+  const dl=c.querySelector('.evals');for(const [k,v] of evals(r)){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;dl.append(dt,dd);}c.querySelector('.sayt').textContent='「'+a.say+'」';c.querySelector('.who').textContent=a.who;c.querySelector('.gou').textContent='銘「'+a.mei+'」';c.querySelector('.prov').textContent='来歴：'+a.prov;c.querySelector('.note').textContent='所見：'+a.note;$('post').onclick=()=>shareImage(r,a,share+'#一筆鑑定\n'+GAME_URL);
   if(a.special){const sp=c.querySelector('.sp');sp.hidden=false;sp.textContent=a.special.title;c.querySelector('.sayt').textContent='「'+a.special.line+'」';}
   c.classList.add('on');c.scrollTop=0;$('again').onclick=reset;const sp=c.querySelector('.sp');if(a.special)sp.classList.add('late');priceRoll(pr,a.price,!!a.special);
 }
