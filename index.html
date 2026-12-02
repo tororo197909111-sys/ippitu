@@ -242,7 +242,7 @@ const stats={};
 function transform(){
   if(phase!=='write'||!strokes.length)return;unlockAudio();phase='brush';buttons();
   Q.clearRect(0,0,S,S);drawPaper(false);
-  const gs=prepare(),total=gs.reduce((s,g)=>s+Math.max(S*.15,plen(g.a)),0),dur=Math.min(2600,700+gs.length*170);
+  const gs=prepare();lastGs=gs;const total=gs.reduce((s,g)=>s+Math.max(S*.15,plen(g.a)),0),dur=Math.min(2600,700+gs.length*170);
   const done=document.createElement('canvas');done.width=ink.width;done.height=ink.height;const D=done.getContext('2d');D.setTransform(dpr,0,0,dpr,0,0);
   const fill=`rgba(${brush.ink},${brush.a})`;let idx=0,acc=0,t0=performance.now();
   stats.kinds={};gs.forEach(g=>stats.kinds[g.c.kind]=(stats.kinds[g.c.kind]||0)+1);stats.n=gs.length;
@@ -261,18 +261,63 @@ const tmp=document.createElement('canvas'),TC=tmp.getContext('2d');
 function layer(dst,g,u,shadow){if(tmp.width!==ink.width){tmp.width=ink.width;tmp.height=ink.height;}TC.setTransform(1,0,0,1,0,0);TC.clearRect(0,0,tmp.width,tmp.height);TC.setTransform(dpr,0,0,dpr,0,0);TC.fillStyle=`rgb(${brush.ink})`;fillPart(TC,g,u);
   dst.save();dst.setTransform(1,0,0,1,0,0);dst.globalAlpha=brush.a;if(shadow){dst.shadowColor=`rgba(${brush.ink},.35)`;dst.shadowBlur=S*dpr*.012;}dst.drawImage(tmp,0,0);dst.restore();}
 // ---- 採点 ----
+// ===== 見た目の美しさ（書道の「美しく見える決まり」で測る）=====
+let lastGs=[];
+const clamp01=v=>Math.max(0,Math.min(1,v));
+function strokeInfo(g){const a=g.a,n=a.length,p0=a[0],p1=a[n-1],m=a[Math.round((n-1)*.8)]||p1;let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9,dev=0;const cl=Math.hypot(p1.x-p0.x,p1.y-p0.y)||1;
+  for(const p of a){x0=Math.min(x0,p.x);x1=Math.max(x1,p.x);y0=Math.min(y0,p.y);y1=Math.max(y1,p.y);dev=Math.max(dev,Math.abs((p1.x-p0.x)*(p0.y-p.y)-(p0.x-p.x)*(p1.y-p0.y))/cl);}
+  return{kind:g.c.kind,len:plen(a),ang:Math.atan2(m.y-p0.y,m.x-p0.x)*180/Math.PI,x0,x1,y0,y1,ym:(y0+y1)/2,xm:(x0+x1)/2,bend:dev/cl,wmax:Math.max(...g.ws),wmin:Math.min(...g.ws)};}
+function evenGaps(list,key){if(list.length<3)return null;list.sort((a,b)=>a[key]-b[key]);const gaps=[];for(let i=1;i<list.length;i++)gaps.push(list[i][key]-list[i-1][key]);const m=gaps.reduce((s,v)=>s+v,0)/gaps.length;if(m<1)return null;const sd=Math.sqrt(gaps.reduce((s,v)=>s+(v-m)**2,0)/gaps.length);return clamp01(1-(sd/m)*1.6);}
+function beauty(){
+  const info=lastGs.map(strokeInfo),n=info.length,B={n};
+  const hz=info.filter(s=>Math.abs(s.ang)<25&&s.len>S*.08),vt=info.filter(s=>Math.abs(s.ang-90)<20&&s.len>S*.08);
+  // 横画の右上がり（理想 -3〜-8°）
+  B.slant=hz.length?hz.reduce((t,s)=>t+clamp01(1-Math.max(0,Math.abs(s.ang+5.5)-2.5)/9),0)/hz.length:.7;
+  B.slantDir=hz.length?hz.reduce((t,s)=>t+s.ang,0)/hz.length:-5;
+  // 平行な画は等間隔（横どうし・縦どうし）
+  const group=(arr,lo,hi,key)=>{let best=null;for(const s of arr){const g=arr.filter(t=>Math.min(s[hi],t[hi])-Math.max(s[lo],t[lo])>.4*Math.min(s[hi]-s[lo],t[hi]-t[lo]));const v=evenGaps(g.slice(),key);if(v!==null&&(best===null||g.length>best.n))best={n:g.length,v};}return best;};
+  const gh=group(hz,'x0','x1','ym'),gv=group(vt,'y0','y1','xm'),evs=[gh,gv].filter(Boolean);
+  B.even=evs.length?evs.reduce((t,e)=>t+e.v,0)/evs.length:.75;
+  // 縦画はまっすぐ
+  B.straight=vt.length?vt.reduce((t,s)=>t+clamp01(1-Math.max(0,Math.abs(s.ang-90)-3)/12-Math.max(0,s.bend-.04)*4),0)/vt.length:.75;
+  // 太細のメリハリ
+  const wr=info.length?info.reduce((t,s)=>t+s.wmax/Math.max(.5,s.wmin),0)/info.length:2;B.contrast=clamp01(1-Math.abs(wr-3)/3);
+  // 字形の縦横比
+  let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const s of info){x0=Math.min(x0,s.x0);x1=Math.max(x1,s.x1);y0=Math.min(y0,s.y0);y1=Math.max(y1,s.y1);}
+  const ar=(x1-x0)/Math.max(1,y1-y0);B.ar=ar;B.aspect=clamp01(1-Math.max(0,Math.abs(Math.log(ar))-.25)*1.6);
+  // 余白の対比：4×4に分けた墨の濃さのばらつき（均一すぎ・偏りすぎは減点）
+  const W=ink.width,H=ink.height,d=I.getImageData(0,0,W,H).data,cells=new Array(16).fill(0),bx0=x0*dpr,by0=y0*dpr,bw=Math.max(1,(x1-x0)*dpr),bh=Math.max(1,(y1-y0)*dpr);
+  for(let y=Math.max(0,by0|0);y<Math.min(H,by0+bh);y+=3)for(let x=Math.max(0,bx0|0);x<Math.min(W,bx0+bw);x+=3)if(d[(y*W+x)*4+3]>40){const cx=Math.min(3,((x-bx0)/bw*4)|0),cy=Math.min(3,((y-by0)/bh*4)|0);cells[cy*4+cx]++;}
+  const mc=cells.reduce((a,b)=>a+b,0)/16,cv=mc?Math.sqrt(cells.reduce((t,v)=>t+(v-mc)**2,0)/16)/mc:0;B.cv=cv;B.yohaku=clamp01(1-Math.max(0,.55-cv)*2.2-Math.max(0,cv-1.3)*1.2);
+  // 同じ画のくり返し
+  let dup=0;for(let i=0;i<n;i++)for(let j=0;j<i;j++){const a=info[i],b=info[j];if(a.kind===b.kind&&Math.abs(a.ang-b.ang)<10&&Math.abs(a.len-b.len)<.2*Math.max(a.len,b.len)){dup++;break;}}
+  B.dup=n>6?clamp01((dup/n-.45)/.4):0;
+  B.nonji=n>30;
+  return B;
+}
+const BEAUTY_NOTES={
+ slant:{good:'横画のゆるやかな右上がりが絶妙。',bad:s=>s<-12?'横画が坂道のように上がりすぎている。':'横画が水平すぎて、字が少し眠そう。'},
+ even:{good:'平行な画のすき間が、物差しで測ったように揃っている。',bad:()=>'平行な画のすき間がばらばら。階段の段差が不揃い。'},
+ straight:{good:'縦画がすっと立ち、字に背骨が通っている。',bad:()=>'縦画が少し酔っている。'},
+ contrast:{good:'太い線と細い線のメリハリが効いている。',bad:()=>'線の太さが一本調子で、少し単調。'},
+ aspect:{good:'字の縦横の釣り合いが心地よい。',bad:(s,B)=>B.ar>1?'字が横に寝そべっている。':'字がひょろりと縦に伸びすぎ。'},
+ yohaku:{good:'余白に呼吸があり、詰まりと抜けの対比が見事。',bad:(s,B)=>B.cv<.55?'墨が全体に均一で、息をつく場所がない。':'墨が一か所に固まって、余白が寂しげ。'}};
+function beautyNote(B){const keys=Object.keys(BEAUTY_NOTES),ks=keys.map(k=>[k,B[k]]).sort((a,b)=>b[1]-a[1]),best=ks[0],worst=ks[ks.length-1];
+  const out=[];if(best[1]>=.75)out.push(BEAUTY_NOTES[best[0]].good);if(worst[1]<.6)out.push(BEAUTY_NOTES[worst[0]].bad(B.slantDir,B));return out.join('　');}
 function judge(){
   const W=ink.width,H=ink.height,d=I.getImageData(0,0,W,H).data;let n=0,sx=0,sy=0,left=0,top=0,dark=0;
   for(let y=0;y<H;y+=3)for(let x=0;x<W;x+=3){const a=d[(y*W+x)*4+3];if(a>40){n++;sx+=x;sy+=y;if(x<W/2)left++;if(y<H/2)top++;if(a>230)dark++;}}
   const tot=(W/3)*(H/3),cov=n/tot,cx=sx/Math.max(1,n)/W-.5,cy=sy/Math.max(1,n)/H-.5;
   const off=Math.hypot(cx,cy*.8),lr=Math.abs(left/Math.max(1,n)-.5);
-  const kamae=Math.round(30*Math.max(0,1-off*5-lr*1.6));
+  const B=beauty(),center=Math.max(0,1-off*5-lr*1.6);
+  const kamae=Math.round(30*(.3*center+.15*B.aspect+.3*B.yohaku+.25*B.even));
   const k=stats.kinds,harai=(k['左払い']||0)+(k['右払い']||0)+(k['はね']||0)+(k['提']||0),kinds=Object.keys(k).length;
-  const hissei=Math.round(25*Math.min(1,.25+harai*.14+kinds*.09+Math.min(stats.n,10)*.025));
-  const sumi=Math.round(20*Math.max(0,1-Math.abs(cov-.26)/.2));
-  const kosei=Math.round(10*Math.min(1,.3+Math.random()*.4+(dark/Math.max(1,n))*.6));
+  const hissei=Math.round(25*(1-B.dup*.6)*(.5*Math.min(1,.3+harai*.15+kinds*.1)+.25*B.slant+.25*B.straight));
+  const sumi=Math.round(20*(.55*Math.max(0,1-Math.abs(cov-.26)/.2)+.45*B.contrast));
+  const kosei=Math.round(10*(1-B.dup)*Math.min(1,.3+Math.random()*.4+(dark/Math.max(1,n))*.6));
   const un=Math.floor(Math.random()*16);
-  return{kamae,hissei,sumi,kosei,un,score:Math.min(100,kamae+hissei+sumi+kosei+un),cov,harai,cx,cy};
+  let score=Math.min(100,kamae+hissei+sumi+kosei+un);if(B.nonji)score=Math.min(score,8+Math.floor(Math.random()*10));
+  return{kamae,hissei,sumi,kosei,un,score,cov,harai,cx,cy,B};
 }
 // ===== 鑑定のことば（大幅増量）=====
 const NAMES={
@@ -325,8 +370,9 @@ function appraise(r){
   const band=r.score>=90?'kami':r.score>=75?'hi':r.score>=55?'mid':r.score>=35?'lo':'bottom';
   const price=r.score<25?300:Math.round(800*Math.pow(1.118,r.score)/1000)*1000;
   const rank=r.score>=92?'国宝級':r.score>=80?'名品':r.score>=66?'逸品':r.score>=50?'佳作':r.score>=35?'凡作':'落書き';
-  const ap=pick(APPRAISERS);
-  return{name:'伝・'+pick(NAMES[style]),era:pick(ERAS[band]),price,rank,say:pick(ap.say[band]),who:ap.who,mei:pick(MEI),prov:pick(PROV),note:pick(NOTES[style])};
+  const ap=pick(APPRAISERS),bn=beautyNote(r.B);
+  if(r.B.nonji)return{name:'伝・模様職人（自称）',era:'さっき',price:300,rank:'模様',say:pick(['……これは字ですか？ 模様として鑑定いたします。','画数が多すぎて、数えている途中で日が暮れました。','漢字辞典のどこにも載っておりません。新種の発見ですな。','これは字ではなく、網戸です。']),who:ap.who,mei:pick(['網戸','格子','碁盤','升目','織物']),prov:'書いた本人の指先から、たった今発生',note:'画数'+r.B.n+'。漢字はおおむね30画までです。'};
+  return{name:'伝・'+pick(NAMES[style]),era:pick(ERAS[band]),price,rank,say:pick(ap.say[band]),who:ap.who,mei:pick(MEI),prov:pick(PROV),note:bn||pick(NOTES[style])};
 }
 function bbox(){const W=ink.width,H=ink.height,d=I.getImageData(0,0,W,H).data;let x0=W,y0=H,x1=-1,y1=-1;for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2)if(d[(y*W+x)*4+3]>50){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);}if(x1<0)return null;const m=Math.max(x1-x0,y1-y0)*.06;return{x:Math.max(0,x0-m),y:Math.max(0,y0-m),w:Math.min(W,x1-x0+2*m),h:Math.min(H,y1-y0+2*m)};}
 function mount(){
