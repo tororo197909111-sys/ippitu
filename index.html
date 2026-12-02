@@ -85,6 +85,7 @@ body.result .cert{width:100%;max-width:520px;margin:0 auto;max-height:none;box-s
 .booklist .info{display:grid;gap:2px;font-size:13px}.booklist .t1{font-size:15px}.booklist .t2,.booklist .t3{color:#cbbfa6;overflow:hidden;text-overflow:ellipsis}
 .booklist .acts{display:flex;gap:6px;margin-top:4px}.booklist .acts button{min-height:36px;font-size:13px;flex:none;padding:0 12px}.booklist .x{background:#111;color:#fff}
 .toast{position:fixed;left:50%;top:max(14px,env(safe-area-inset-top));transform:translateX(-50%);z-index:60;background:#efe6d2;color:#26211a;font-size:13px;padding:10px 14px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.4);width:max-content;max-width:92vw;animation:tin 4.2s ease forwards}@keyframes tin{0%{opacity:0;transform:translate(-50%,-10px)}8%,85%{opacity:1;transform:translate(-50%,0)}100%{opacity:0}}
+.shotin.post{text-align:left;background:#24252a;border:1px solid #3a3730;border-radius:12px;padding:14px}.shotin.post h3{margin:0 0 6px;font-size:18px}.post .st{margin:0 0 6px;color:#cbbfa6}.post .st.ok{color:#e8c77e;font-weight:900}.post .pv{white-space:pre-wrap;font:13px/1.5 'Noto Serif JP',serif;background:#f3ecdb;color:#26211a;border-radius:8px;padding:8px 10px;margin:0 0 8px;max-height:30dvh;overflow:auto;-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}.post .how{margin:0 0 10px;padding-left:1.3em;font-size:13px}.post .col{display:grid;gap:8px}.post .col .x{background:#111;color:#fff;font-size:14px}
 </style>
 </head>
 <body>
@@ -449,7 +450,7 @@ function renderShare(r,a){
   g.font='500 30px "Noto Serif JP",serif';g.fillStyle='#cbbfa6';g.fillText(`推定 ${a.era}　${a.rank}`,W/2,y);y+=46;
   g.font='900 64px "Noto Serif JP",serif';g.fillStyle='#e8c77e';g.fillText('鑑定額 ¥'+a.price.toLocaleString(),W/2,y,W-80);y+=86;
   g.font='500 28px "Noto Serif JP",serif';g.fillStyle='#efe6d2';const say=a.special?a.special.line:a.say;wrapText(g,'「'+say+'」',W/2,y,W-140,40,2);
-  g.font='500 24px "Noto Serif JP",serif';g.fillStyle='#8f846f';g.textBaseline='bottom';g.fillText('一筆鑑定　作：とろろ',W/2,H-24);
+  g.font='500 24px "Noto Serif JP",serif';g.fillStyle='#8f846f';g.textBaseline='bottom';g.fillText('一筆鑑定　作：とろろ　'+GAME_URL.replace('https://',''),W/2,H-24);
   return c;
 }
 const GAME_URL='https://tororo197909111-sys.github.io/ippitu/';
@@ -460,12 +461,16 @@ function shareData(dataURL,text){
   const url='https://twitter.com/intent/tweet?text='+encodeURIComponent(text);
   const showSheet=()=>{const d=document.createElement('div');d.className='shot';d.innerHTML='<div class="shotin"><img alt="鑑定結果の画像"><p>画像を長押しして「写真に保存」→ 下のボタンでXを開き、写真を添付してください。</p><div class="row"><a class="btn x" target="_blank" rel="noopener">𝕏 を開く</a><button>閉じる</button></div></div>';
     d.querySelector('img').src=dataURL;d.querySelector('a').href=url;d.querySelector('button').onclick=()=>d.remove();document.body.append(d);};
-  // Xは「画像＋文章」を同時に渡すと画像を落とすことがあるため、画像だけを渡し、文章はコピーしておく
-  try{const f=dataURLtoFile(dataURL,'ippitsu.jpg');if(navigator.canShare&&navigator.share&&navigator.canShare({files:[f]})){
-    navigator.share({files:[f]}).catch(e=>{if(!e||e.name!=='AbortError')showSheet();});
-    try{navigator.clipboard.writeText(text).then(()=>toast('ポスト文をコピーしました。Xの投稿画面で長押し→「ペースト」')).catch(()=>{});}catch(e){}
-    return;}}catch(e){}
-  showSheet();
+  // 1回目のタップで文章＋リンクをコピー → 2回目のタップで画像だけを共有メニューへ（Xは画像と文章を同時に渡すと画像を落とすため）
+  const p=document.createElement('div');p.className='shot';
+  p.innerHTML='<div class="shotin post"><h3>Xにポスト</h3><p class="st">文章とリンクをコピーしています…</p><pre class="pv"></pre><ol class="how"><li>「画像を共有」を押して、Xを選ぶ</li><li>Xの本文を長押しして「ペースト」</li></ol><div class="col"><button class="main go">画像を共有</button><button class="cp">文章とリンクをもう一度コピー</button><a class="btn x" target="_blank" rel="noopener">画像なしで、文章とリンクだけXを開く</a><button class="cl">閉じる</button></div></div>';
+  p.querySelector('.pv').textContent=text;p.querySelector('.x').href=url;
+  const st=p.querySelector('.st'),copy=()=>{try{navigator.clipboard.writeText(text).then(()=>{st.textContent='文章とリンクをコピーしました';st.classList.add('ok');}).catch(()=>{st.textContent='自動でコピーできませんでした。上の文章を長押ししてコピーしてください';});}catch(e){st.textContent='上の文章を長押ししてコピーしてください';}};
+  copy();p.querySelector('.cp').onclick=copy;p.querySelector('.cl').onclick=()=>p.remove();
+  p.querySelector('.go').onclick=()=>{
+    try{const f=dataURLtoFile(dataURL,'ippitsu.jpg');if(navigator.canShare&&navigator.share&&navigator.canShare({files:[f]})){navigator.share({files:[f]}).catch(e=>{if(!e||e.name!=='AbortError'){p.remove();showSheet();}});return;}}catch(e){}
+    p.remove();showSheet();};
+  document.body.append(p);
 }
 // ===== 名品帳：点数の高い10作品をこの端末に保存 =====
 const TOPKEY='ippitsu-top10';
