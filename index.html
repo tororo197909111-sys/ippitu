@@ -72,12 +72,24 @@ body.result .cert{width:100%;max-width:520px;margin:0 auto;max-height:none;box-s
 .spark{position:fixed;z-index:31;width:8px;height:8px;pointer-events:none;background:radial-gradient(circle,#fff8dc,#e8c77e 45%,transparent 70%);border-radius:50%;animation:spark 1.6s ease-out forwards}
 @keyframes spark{0%{opacity:0;transform:scale(.2)}20%{opacity:1;transform:scale(1.6)}100%{opacity:0;transform:translateY(40px) scale(.4)}}
 @media (prefers-reduced-motion:reduce){.price .seal{opacity:1;transform:rotate(-8deg)}.price .seal.stamp,.cert.shake,.sp.late,.flash,.spark{animation:none!important;opacity:1}.flash,.spark{display:none}}
+
+.hdr{display:flex;align-items:center;gap:6px;min-width:0}#brushName{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.rankin{text-align:center;font-size:13px;color:#7a6845;margin:2px 0 0}.rankin.in{color:#a3311c;font-weight:900;animation:pop .5s ease-out 2.8s both}
+.book{position:fixed;inset:0;z-index:25;background:#141416;overflow:auto;-webkit-overflow-scrolling:touch;padding:max(12px,env(safe-area-inset-top)) 12px max(16px,env(safe-area-inset-bottom))}
+.bookin{max-width:560px;margin:0 auto}.bookhd{display:flex;justify-content:space-between;align-items:center}.bookhd h2{margin:0;font-size:22px;letter-spacing:.2em}
+.booksub,.empty{font-size:13px;color:#b9ad95;margin:6px 0 12px}
+.booklist{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.booklist li{display:grid;grid-template-columns:auto 84px minmax(0,1fr);gap:10px;align-items:center;background:#24252a;border:1px solid #3a3730;border-radius:10px;padding:8px}
+.booklist .no{font-weight:900;color:#e8c77e;width:2.6em;text-align:center}
+.booklist img{width:84px;border-radius:6px;cursor:pointer}
+.booklist .info{display:grid;gap:2px;font-size:13px}.booklist .t1{font-size:15px}.booklist .t2,.booklist .t3{color:#cbbfa6;overflow:hidden;text-overflow:ellipsis}
+.booklist .acts{display:flex;gap:6px;margin-top:4px}.booklist .acts button{min-height:36px;font-size:13px;flex:none;padding:0 12px}.booklist .x{background:#111;color:#fff}
 </style>
 </head>
 <body>
 <header>
   <h1>一筆鑑定</h1>
-  <span><span id="brushName"></span> <button id="sound" class="snd" type="button">音あり</button></span>
+  <span class="hdr"><span id="brushName"></span><button id="bookBtn" class="snd" type="button">名品帳</button><button id="sound" class="snd" type="button">音あり</button></span>
 </header>
 <main id="main">
   <div id="stage">
@@ -439,14 +451,41 @@ function renderShare(r,a){
   g.font='500 24px "Noto Serif JP",serif';g.fillStyle='#8f846f';g.textBaseline='bottom';g.fillText('一筆鑑定　作：とろろ',W/2,H-24);
   return c;
 }
-function shareImage(r,a,text){
-  const c=renderShare(r,a),url='https://twitter.com/intent/tweet?text='+encodeURIComponent(text);
+const GAME_URL='https://tororo197909111-sys.github.io/ippitu/';
+// ===== 共有（画像はあらかじめ用意しておき、タップの瞬間に共有メニューを開く）=====
+function dataURLtoFile(u,name){const b=atob(u.split(',')[1]),a=new Uint8Array(b.length);for(let i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return new File([a],name,{type:'image/jpeg'});}
+function shareData(dataURL,text){
+  const url='https://twitter.com/intent/tweet?text='+encodeURIComponent(text);
   const showSheet=()=>{const d=document.createElement('div');d.className='shot';d.innerHTML='<div class="shotin"><img alt="鑑定結果の画像"><p>画像を長押しして「写真に保存」→ 下のボタンでXを開き、写真を添付してください。</p><div class="row"><a class="btn x" target="_blank" rel="noopener">𝕏 を開く</a><button>閉じる</button></div></div>';
-    d.querySelector('img').src=c.toDataURL('image/jpeg',.9);d.querySelector('a').href=url;d.querySelector('button').onclick=()=>d.remove();document.body.append(d);};
-  // 対応ブラウザなら共有シートで画像ごとXへ。できなければ保存用の画面を出す
-  if(navigator.canShare&&c.toBlob){c.toBlob(b=>{try{const f=new File([b],'ippitsu.jpg',{type:'image/jpeg'});if(b&&navigator.canShare({files:[f]})){navigator.share({files:[f],text}).catch(e=>{if(e&&e.name!=='AbortError')showSheet();});}else showSheet();}catch(e){showSheet();}},'image/jpeg',.9);}
-  else showSheet();
+    d.querySelector('img').src=dataURL;d.querySelector('a').href=url;d.querySelector('button').onclick=()=>d.remove();document.body.append(d);};
+  try{const f=dataURLtoFile(dataURL,'ippitsu.jpg');if(navigator.canShare&&navigator.share&&navigator.canShare({files:[f]})){navigator.share({files:[f],text}).catch(e=>{if(!e||e.name!=='AbortError')showSheet();});return;}}catch(e){}
+  showSheet();
 }
+// ===== 名品帳：点数の高い10作品をこの端末に保存 =====
+const TOPKEY='ippitsu-top10';
+function loadTop(){try{const v=JSON.parse(localStorage.getItem(TOPKEY)||'[]');return Array.isArray(v)?v:[];}catch(e){return[];}}
+function saveTop(list){while(list.length){try{localStorage.setItem(TOPKEY,JSON.stringify(list));return true;}catch(e){list.pop();}}try{localStorage.removeItem(TOPKEY);}catch(e){}return false;}
+function smallJpeg(c){const w=720,h=Math.round(c.height*w/c.width),s=document.createElement('canvas');s.width=w;s.height=h;const g=s.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(c,0,0,w,h);return s.toDataURL('image/jpeg',.8);}
+function recordTop(e){const list=loadTop();list.push(e);list.sort((x,y)=>y.score-x.score||y.price-x.price||y.t-x.t);const top=list.slice(0,10);if(!top.includes(e))return{pos:0,min:top[top.length-1]};if(!saveTop(top))return{pos:-1};const pos=loadTop().findIndex(x=>x.t===e.t)+1;return{pos};}
+function openBook(){
+  const list=loadTop(),d=document.createElement('div');d.className='book';
+  d.innerHTML='<div class="bookin"><div class="bookhd"><h2>名品帳</h2><button class="snd close">閉じる</button></div><p class="booksub">点数の高い10作品を、この端末に保存しています。</p><ol class="booklist"></ol></div>';
+  d.querySelector('.close').onclick=()=>d.remove();
+  const ol=d.querySelector('.booklist');
+  if(!list.length){const p=document.createElement('p');p.className='empty';p.textContent='まだ記録がありません。一字書いて、鑑定を受けてみましょう。';ol.replaceWith(p);}
+  list.forEach((e,i)=>{
+    const li=document.createElement('li');li.innerHTML='<span class="no"></span><img alt=""><div class="info"><b class="t1"></b><span class="t2"></span><span class="t3"></span><div class="acts"><button class="x">𝕏 ポスト</button><button class="del">削除</button></div></div>';
+    li.querySelector('.no').textContent=(i+1)+'位';li.querySelector('img').src=e.img;
+    li.querySelector('.t1').textContent=`${e.score}点・${e.rank}　¥${Number(e.price).toLocaleString()}`;
+    li.querySelector('.t2').textContent=(e.sp?e.sp+'　':'')+e.name+'　銘「'+e.mei+'」';
+    li.querySelector('.t3').textContent=new Date(e.t).toLocaleDateString('ja-JP')+'　推定 '+e.era;
+    li.querySelector('img').onclick=()=>{const v=document.createElement('div');v.className='shot';v.innerHTML='<div class="shotin"><img alt=""><div class="row"><button>閉じる</button></div></div>';v.querySelector('img').src=e.img;v.querySelector('button').onclick=()=>v.remove();document.body.append(v);};
+    li.querySelector('.x').onclick=()=>shareData(e.img,e.text);
+    const del=li.querySelector('.del');del.onclick=()=>{if(!del.dataset.sure){del.dataset.sure=1;del.textContent='本当に削除';setTimeout(()=>{if(del.isConnected){delete del.dataset.sure;del.textContent='削除';}},3000);return;}saveTop(loadTop().filter(x=>x.t!==e.t));d.remove();openBook();};
+    ol.append(li);});
+  document.body.append(d);
+}
+$('bookBtn').onclick=openBook;
 // ===== 効果音（Web Audio・ファイル不要）=====
 let AC=null,soundOn=true;try{soundOn=localStorage.getItem('ippitsu-sound')!=='off';}catch(e){}
 function unlockAudio(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();}catch(e){AC=null;}}
@@ -481,14 +520,14 @@ function showCard(r,a){
   const share=`【一筆鑑定】好きな漢字を一字書いたら\n${a.special?a.special.title+'！\n':''}${a.name}　銘「${a.mei}」（推定 ${a.era}）\n${a.who}「${a.say}」\n鑑定額 ¥${a.price.toLocaleString()}　${r.score}点・${a.rank}\n`;
   const bar=(l,v,m)=>`<span>${l}</span><div class="bar"><i style="width:${v/m*100}%"></i></div><span>${v}/${m}</span>`;
   const c=$('card');
-  c.innerHTML=`<div class="cert"><h2>鑑 定 書</h2><p class="sp" hidden></p><p class="mei"></p><p class="gou"></p><p class="era"></p><p class="price"></p><p class="prov"></p>
+  c.innerHTML=`<div class="cert"><h2>鑑 定 書</h2><p class="sp" hidden></p><p class="mei"></p><p class="gou"></p><p class="era"></p><p class="price"></p><p class="prov"></p><p class="rankin"></p>
   <dl class="evals"></dl>
   <div class="say"><span class="who"></span><div class="sayt"></div></div><p class="note"></p>
   <div class="row"><button class="x" id="post">𝕏 画像つきでポスト</button><button id="again">もう一枚</button></div>
   <p class="credit">作：とろろ　<a href="https://note.com/tororo0000" target="_blank" rel="noopener">note</a></p></div>`;
   c.querySelector('.mei').textContent=a.name;c.querySelector('.era').textContent=`推定 ${a.era}　${r.score}点・${a.rank}`;
   const pr=c.querySelector('.price');
-  const dl=c.querySelector('.evals');for(const [k,v] of evals(r)){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;dl.append(dt,dd);}c.querySelector('.sayt').textContent='「'+a.say+'」';c.querySelector('.who').textContent=a.who;c.querySelector('.gou').textContent='銘「'+a.mei+'」';c.querySelector('.prov').textContent='来歴：'+a.prov;c.querySelector('.note').textContent='所見：'+a.note;$('post').onclick=()=>shareImage(r,a,share+'#一筆鑑定');
+  const dl=c.querySelector('.evals');for(const [k,v] of evals(r)){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;dl.append(dt,dd);}c.querySelector('.sayt').textContent='「'+a.say+'」';c.querySelector('.who').textContent=a.who;c.querySelector('.gou').textContent='銘「'+a.mei+'」';c.querySelector('.prov').textContent='来歴：'+a.prov;c.querySelector('.note').textContent='所見：'+a.note;const full=share+'#一筆鑑定\n'+GAME_URL,big=renderShare(r,a),shareURL=big.toDataURL('image/jpeg',.88);$('post').onclick=()=>shareData(shareURL,full);const rec=recordTop({t:Date.now(),score:r.score,rank:a.rank,price:a.price,name:a.name,mei:a.mei,era:a.era,sp:a.special?a.special.title:'',text:full,img:smallJpeg(big)});const rk=c.querySelector('.rankin');rk.textContent=rec.pos>0?`名品帳 第${rec.pos}位に記録しました`:rec.pos===0?`名品帳入りならず（10位は${rec.min.score}点）`:'この端末には保存できませんでした';if(rec.pos>0)rk.classList.add('in');
   if(a.special){const sp=c.querySelector('.sp');sp.hidden=false;sp.textContent=a.special.title;c.querySelector('.sayt').textContent='「'+a.special.line+'」';}
   c.classList.add('on');c.scrollTop=0;$('again').onclick=reset;const sp=c.querySelector('.sp');if(a.special)sp.classList.add('late');priceRoll(pr,a.price,!!a.special);
 }
