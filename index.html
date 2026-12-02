@@ -570,7 +570,11 @@ function specialFx(cert){
   for(let i=0;i<18;i++){const s=document.createElement('i');s.className='spark';s.style.left=(10+Math.random()*80)+'%';s.style.top=(5+Math.random()*45)+'%';s.style.animationDelay=(Math.random()*.6)+'s';document.body.append(s);setTimeout(()=>s.remove(),2200);}
 }
 function appraiseAndMount(){
-  const r=judge(),a=appraise(r),id=chooseScroll(r);a.special=SPECIAL[id]||null;phase='done';
+  const r=judge(),a=appraise(r);let id=chooseScroll(r);a.special=SPECIAL[id]||null;phase='done';
+  // 1万回に1回の「伝説の一字」：鑑定額10億円
+  if(!r.B.nonji&&r.score>=50&&Math.random()<1/10000){id='dragon';a.legend=true;a.price=1000000000;a.rank='伝説';a.name='伝・書聖（真筆）';a.era='時代を超越';
+    a.special={title:'伝説の一字',bonus:'鑑定額 10億円',line:'……長生きはするものですな。生涯に一度、出会えるかどうかの一字です。'};}
+  else if(a.special){a.price*=3;a.special={...a.special,bonus:'鑑定額 3倍'};} // 特殊鑑定は鑑定額3倍
   reveal(id,ok=>{if(!ok){mount();}document.body.classList.add('result');if(sc&&ok)requestAnimationFrame(()=>{layoutScene();drawScene(1);});showCard(r,a);});
 }
 function showCard(r,a){
@@ -585,7 +589,7 @@ function showCard(r,a){
   c.querySelector('.mei').textContent=a.name;c.querySelector('.era').textContent=`推定 ${a.era}　${r.score}点・${a.rank}`;
   const pr=c.querySelector('.price');
   const dl=c.querySelector('.evals');for(const [k,v] of evals(r)){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=k;dd.textContent=v;dl.append(dt,dd);}c.querySelector('.sayt').textContent='「'+a.say+'」';c.querySelector('.who').textContent=a.who;c.querySelector('.gou').textContent='銘「'+a.mei+'」';c.querySelector('.prov').textContent='来歴：'+a.prov;c.querySelector('.note').textContent='所見：'+a.note;const full=share+'#一筆鑑定\n'+GAME_URL,big=renderShare(r,a),shareURL=big.toDataURL('image/jpeg',.88);$('post').onclick=()=>shareData(shareURL,full);const rec=recordTop({t:Date.now(),score:r.score,rank:a.rank,price:a.price,name:a.name,mei:a.mei,era:a.era,sp:a.special?a.special.title:'',text:full,img:smallJpeg(big)});const rk=c.querySelector('.rankin');rk.textContent=rec.pos>0?`名品帳 第${rec.pos}位に記録しました`:rec.pos===0?`名品帳入りならず（10位は${rec.min.score}点）`:'この端末には保存できませんでした';if(rec.pos>0)rk.classList.add('in');
-  if(a.special){const sp=c.querySelector('.sp');sp.hidden=false;sp.textContent=a.special.title;c.querySelector('.sayt').textContent='「'+a.special.line+'」';}
+  if(a.special){const sp=c.querySelector('.sp');sp.hidden=false;sp.textContent=a.special.title+(a.special.bonus?'　'+a.special.bonus:'');c.querySelector('.sayt').textContent='「'+a.special.line+'」';}
   c.classList.add('on');c.scrollTop=0;$('again').onclick=reset;const sp=c.querySelector('.sp');if(a.special)sp.classList.add('late');priceRoll(pr,a.price,!!a.special);
 }
 function reset(){$('card').classList.remove('on');document.body.classList.remove('result');scene.hidden=true;stage.hidden=false;sc=null;size();phase='write';strokes=[];cur=null;newBrush();I.setTransform(1,0,0,1,0,0);I.clearRect(0,0,ink.width,ink.height);I.setTransform(dpr,0,0,dpr,0,0);drawPaper(true);drawPen();$('hint').style.opacity=1;buttons();}
