@@ -599,8 +599,17 @@ $('bookBtn').onclick=openBook;
 // 残響（寺の広間のような響き）・琴の撥弦・りん・和太鼓・筆の擦れ・紙の音を、すべてその場で合成する
 let lastLegend=false,AC=null,soundOn=true;try{soundOn=localStorage.getItem('ippitsu-sound')!=='off';}catch(e){}
 const AU={ready:false};
+// iPhoneのマナーモードでも鳴るように：無音のaudio要素を鳴らして「再生」扱いにする（iOS 17以降は audioSession も使う）
+let silentEl=null;
+function silentWav(){const sr=8000,n=sr/2,buf=new ArrayBuffer(44+n*2),v=new DataView(buf),w=(o,str)=>{for(let i=0;i<str.length;i++)v.setUint8(o+i,str.charCodeAt(i));};
+  w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
+  return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));}
 function unlockAudio(){
-  try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();}catch(e){AC=null;return;}
+  if(!soundOn&&AU.ready)return;
+  try{if(navigator.audioSession)navigator.audioSession.type='playback';}catch(e){}
+  try{if(!silentEl){silentEl=document.createElement('audio');silentEl.src=silentWav();silentEl.loop=true;silentEl.setAttribute('playsinline','');silentEl.setAttribute('x-webkit-airplay','deny');}const p=silentEl.play();if(p&&p.catch)p.catch(()=>{});}catch(e){}
+  try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state!=='running')AC.resume().catch(()=>{});
+    const b=AC.createBuffer(1,1,22050),src=AC.createBufferSource();src.buffer=b;src.connect(AC.destination);src.start(0);}catch(e){AC=null;return;}
   if(AU.ready)return;AU.ready=true;const c=AC,sr=c.sampleRate;
   AU.out=c.createGain();AU.out.gain.value=soundOn?1:0;
   const comp=c.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=3;comp.attack.value=.005;comp.release.value=.25;AU.out.connect(comp).connect(c.destination);
@@ -672,6 +681,7 @@ const sfx={
  // 特殊鑑定：りんの響き＋琴のグリッサンド＋笙
  chime(){if(!ok())return;const t=AC.currentTime;rin(880,t,.14,5);rin(1318,t+.5,.09,4);MIYAKO.forEach((f,i)=>koto(f,t+.15+i*.055,.16,.6));pad(t+.3,3.5,.06,[587.3,659.3,880,987.8]);},
  legend(){if(!ok())return;const t=AC.currentTime;gong(t,.7);rin(660,t+.8,.16,6);MIYAKO.slice().reverse().forEach((f,i)=>koto(f,t+1+i*.07,.15,.6));}};
+['touchend','click','pointerup'].forEach(ev=>document.addEventListener(ev,()=>{if(soundOn)unlockAudio();},{passive:true,capture:true}));
 $('sound').textContent=soundOn?'音あり':'音なし';
 $('sound').onclick=()=>{soundOn=!soundOn;$('sound').textContent=soundOn?'音あり':'音なし';try{localStorage.setItem('ippitsu-sound',soundOn?'on':'off');}catch(e){}unlockAudio();if(AU.out)AU.out.gain.setTargetAtTime(soundOn?1:0,AC.currentTime,.05);if(soundOn&&AC)wood(AC.currentTime,900,.2);};
 // ===== 鑑定額のドラムロール → 判子ドン =====
