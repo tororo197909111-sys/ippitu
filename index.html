@@ -148,9 +148,9 @@ function drawPen(){Q.clearRect(0,0,S,S);Q.strokeStyle='#4a4743';Q.lineWidth=Math
   for(const s of strokes.concat(cur?[cur]:[])){Q.beginPath();s.forEach((p,i)=>i?Q.lineTo(p.x,p.y):Q.moveTo(p.x,p.y));if(s.length===1)Q.lineTo(s[0].x+.1,s[0].y);Q.stroke();}}
 function pt(e){const r=pen.getBoundingClientRect();return{x:(e.clientX-r.left)*S/r.width,y:(e.clientY-r.top)*S/r.height,t:e.timeStamp};}
 let pid=null;
-pen.addEventListener('pointerdown',e=>{if(phase!=='write'||pid!==null)return;pid=e.pointerId;pen.setPointerCapture(pid);cur=[pt(e)];$('hint').style.opacity=0;drawPen();});
-pen.addEventListener('pointermove',e=>{if(e.pointerId!==pid||!cur)return;for(const c of (e.getCoalescedEvents?e.getCoalescedEvents():[e]))cur.push(pt(c));drawPen();});
-function up(e){if(e.pointerId!==pid)return;pid=null;if(cur){strokes.push(cur);cur=null;}drawPen();buttons();}
+pen.addEventListener('pointerdown',e=>{if(phase!=='write'||pid!==null)return;pid=e.pointerId;pen.setPointerCapture(pid);cur=[pt(e)];unlockAudio();penDown();$('hint').style.opacity=0;drawPen();});
+pen.addEventListener('pointermove',e=>{if(e.pointerId!==pid||!cur)return;for(const c of (e.getCoalescedEvents?e.getCoalescedEvents():[e]))cur.push(pt(c));const a=cur[cur.length-1],b=cur[Math.max(0,cur.length-6)];if(a&&b&&a.t>b.t)penMove(Math.hypot(a.x-b.x,a.y-b.y)/(a.t-b.t)*300/S);drawPen();});
+function up(e){if(e.pointerId!==pid)return;pid=null;penUp();if(cur){strokes.push(cur);cur=null;}drawPen();buttons();}
 pen.addEventListener('pointerup',up);pen.addEventListener('pointercancel',up);
 function buttons(){const w=phase==='write',n=strokes.length;$('undo').disabled=!w||!n;$('clear').disabled=!w||!n;$('done').disabled=!w||!n;}
 $('undo').onclick=()=>{strokes.pop();drawPen();buttons();};
@@ -240,16 +240,18 @@ function prepare(){
 }
 const stats={};
 function transform(){
-  if(phase!=='write'||!strokes.length)return;unlockAudio();phase='brush';buttons();
+  if(phase!=='write'||!strokes.length)return;unlockAudio();sfx.convertStart();phase='brush';buttons();
   Q.clearRect(0,0,S,S);drawPaper(false);
   const gs=prepare();lastGs=gs;const total=gs.reduce((s,g)=>s+Math.max(S*.15,plen(g.a)),0),dur=Math.min(2600,700+gs.length*170);
   const done=document.createElement('canvas');done.width=ink.width;done.height=ink.height;const D=done.getContext('2d');D.setTransform(dpr,0,0,dpr,0,0);
   const fill=`rgba(${brush.ink},${brush.a})`;let idx=0,acc=0,t0=performance.now();
   stats.kinds={};gs.forEach(g=>stats.kinds[g.c.kind]=(stats.kinds[g.c.kind]||0)+1);stats.n=gs.length;
+  let soundIdx=-1;
   function frame(now){
     const T=(now-t0)/dur*total;
     while(idx<gs.length&&T>=acc+Math.max(S*.15,plen(gs[idx].a))){const g=gs[idx];layer(D,g,1,true);finishTexture(D,g);acc+=Math.max(S*.15,plen(g.a));idx++;}
     I.setTransform(1,0,0,1,0,0);I.clearRect(0,0,ink.width,ink.height);I.drawImage(done,0,0);I.setTransform(dpr,0,0,dpr,0,0);
+    if(idx<gs.length&&soundIdx!==idx){soundIdx=idx;const gL=Math.max(S*.15,plen(gs[idx].a));sfx.stroke(gL/total*dur/1000,gs[idx].c.kind);}
     if(idx<gs.length){const g=gs[idx],u=Math.min(1,(T-acc)/Math.max(S*.15,plen(g.a)));if(u>0)layer(I,g,u,false);requestAnimationFrame(frame);}
     else setTimeout(appraiseAndMount,1700);
   }
@@ -521,7 +523,7 @@ function reveal(id,done){
   const sr=scene.getBoundingClientRect(),side=Math.min(st.width,sc.w*.92,sc.h*.92);
   sc.start={x:(sc.w-side)/2,y:(st.top+st.height/2-sr.top)-side/2,w:side,h:side};
   I.setTransform(1,0,0,1,0,0);I.clearRect(0,0,ink.width,ink.height);I.setTransform(dpr,0,0,dpr,0,0);
-  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches,dur=reduce?10:3600,t0=performance.now();
+  const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches,dur=reduce?10:3600,t0=performance.now();sfx.reveal(dur);
   (function f(now){const t=Math.min(1,(now-t0)/dur);sc.t=t;drawScene(t);if(t<1)requestAnimationFrame(f);else done(true);})(t0);
 }
 // ===== Xに載せる画像（掛け軸＋鑑定のまとめ）=====
@@ -593,17 +595,85 @@ function openBook(){
 }
 $('bookBtn').onclick=openBook;
 // ===== 効果音（Web Audio・ファイル不要）=====
-let AC=null,soundOn=true;try{soundOn=localStorage.getItem('ippitsu-sound')!=='off';}catch(e){}
-function unlockAudio(){try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();}catch(e){AC=null;}}
-function tone(f,t0,dur,type,vol,f2){if(!AC||!soundOn)return;const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,t0);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t0+dur);g.gain.setValueAtTime(vol,t0);g.gain.exponentialRampToValueAtTime(.0001,t0+dur);o.connect(g).connect(AC.destination);o.start(t0);o.stop(t0+dur+.02);}
+// ===== 効果音エンジン（Web Audio・音声ファイルなし）=====
+// 残響（寺の広間のような響き）・琴の撥弦・りん・和太鼓・筆の擦れ・紙の音を、すべてその場で合成する
+let lastLegend=false,AC=null,soundOn=true;try{soundOn=localStorage.getItem('ippitsu-sound')!=='off';}catch(e){}
+const AU={ready:false};
+function unlockAudio(){
+  try{if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();}catch(e){AC=null;return;}
+  if(AU.ready)return;AU.ready=true;const c=AC,sr=c.sampleRate;
+  AU.out=c.createGain();AU.out.gain.value=soundOn?1:0;
+  const comp=c.createDynamicsCompressor();comp.threshold.value=-14;comp.ratio.value=3;comp.attack.value=.005;comp.release.value=.25;AU.out.connect(comp).connect(c.destination);
+  // 残響：減衰するノイズでインパルス応答を作る（左右で少し変える）
+  const len=Math.floor(sr*3.2),ir=c.createBuffer(2,len,sr);for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);for(let i=0;i<len;i++){const t=i/sr;d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2.6)*(t<.012?t/.012:1)*(1+.25*Math.sin(t*37+ch));}}
+  AU.rev=c.createConvolver();AU.rev.buffer=ir;const rl=c.createBiquadFilter();rl.type='lowpass';rl.frequency.value=4200;AU.wet=c.createGain();AU.wet.gain.value=.55;AU.rev.connect(rl).connect(AU.wet).connect(AU.out);
+  AU.dry=c.createGain();AU.dry.connect(AU.out);
+  AU.noise=c.createBuffer(1,sr*2,sr);{const d=AU.noise.getChannelData(0);let b=0;for(let i=0;i<d.length;i++){const w=Math.random()*2-1;b=.97*b+.03*w;d[i]=w*.6+b*2.2;}}
+}
+// 出力先：dry と残響の量を決めるバス
+function bus(send=.35){const g=AC.createGain(),s=AC.createGain();s.gain.value=send;g.connect(AU.dry);g.connect(s);s.connect(AU.rev);return g;}
+function noiseSrc(t,dur,rate=1){const s=AC.createBufferSource();s.buffer=AU.noise;s.loop=true;s.playbackRate.value=rate;s.start(t,Math.random()*1.5);s.stop(t+dur+.05);return s;}
+function env(g,t,a,peak,d,curve=3){g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(peak,t+a);g.gain.setTargetAtTime(0,t+a,d/curve);}
+const ok=()=>AC&&AU.ready&&soundOn;
+// 琴の撥弦（カープラス＝ストロング法で波形を前計算。音色ごとにキャッシュ）
+const KOTO={};
+function kotoBuf(f){const k=Math.round(f);if(KOTO[k])return KOTO[k];const sr=AC.sampleRate,n=Math.floor(sr*2.6),b=AC.createBuffer(1,n,sr),d=b.getChannelData(0),p=Math.max(2,Math.round(sr/f)),dl=new Float32Array(p);
+  for(let i=0;i<p;i++)dl[i]=(Math.random()*2-1)*(i<p*.5?1:.6);let idx=0,prev=0;for(let i=0;i<n;i++){const v=dl[idx];const nv=.5*(v+prev)*.9965;prev=v;dl[idx]=nv;d[i]=v;idx=(idx+1)%p;}
+  let peak=0;for(let i=0;i<n;i++)peak=Math.max(peak,Math.abs(d[i]));for(let i=0;i<n;i++)d[i]/=peak||1;return KOTO[k]=b;}
+function koto(f,t,vol=.3,send=.45){const s=AC.createBufferSource(),g=AC.createGain(),bp=AC.createBiquadFilter();s.buffer=kotoBuf(f);bp.type='peaking';bp.frequency.value=f*3;bp.gain.value=5;g.gain.value=vol;
+  // 爪の当たる音
+  const cl=noiseSrc(t,.03,2),cg=AC.createGain(),hp=AC.createBiquadFilter();hp.type='highpass';hp.frequency.value=3000;env(cg,t,.001,vol*.35,.02,2);cl.connect(hp).connect(cg).connect(bus(send));
+  s.connect(bp).connect(g).connect(bus(send));s.start(t);}
+// りん（仏具の鈴）：非整数倍音で長く響く
+function rin(f,t,vol=.18,dur=4){const out=bus(.6);[[1,1],[2.76,.5],[5.4,.28],[8.93,.14],[13.3,.06]].forEach(([r,a],i)=>{const o=AC.createOscillator(),g=AC.createGain(),o2=AC.createOscillator(),g2=AC.createGain();o.frequency.value=f*r;o2.frequency.value=f*r*1.003;env(g,t,.003,vol*a,dur/(1+i*.7),2);env(g2,t,.003,vol*a*.6,dur/(1+i*.7),2);o.connect(g).connect(out);o2.connect(g2).connect(out);o.start(t);o2.start(t);o.stop(t+dur+.5);o2.stop(t+dur+.5);});}
+// 和太鼓：皮の低い胴鳴り＋打撃音
+function taiko(t,vol=.8,pitch=1){const out=bus(.4),o=AC.createOscillator(),g=AC.createGain();o.frequency.setValueAtTime(140*pitch,t);o.frequency.exponentialRampToValueAtTime(48*pitch,t+.35);env(g,t,.004,vol,.9,3);o.connect(g).connect(out);o.start(t);o.stop(t+1.4);
+  const o2=AC.createOscillator(),g2=AC.createGain();o2.frequency.setValueAtTime(95*pitch,t);o2.frequency.exponentialRampToValueAtTime(40*pitch,t+.5);env(g2,t,.01,vol*.5,1.3,3);o2.connect(g2).connect(out);o2.start(t);o2.stop(t+1.8);
+  const n=noiseSrc(t,.25,.6),lp=AC.createBiquadFilter(),ng=AC.createGain();lp.type='lowpass';lp.frequency.setValueAtTime(1800,t);lp.frequency.exponentialRampToValueAtTime(200,t+.2);env(ng,t,.002,vol*.6,.12,3);n.connect(lp).connect(ng).connect(out);}
+// 木の打音（拍子木・木魚）
+function wood(t,f=900,vol=.35,send=.35){const out=bus(send);[1,2.3,3.9].forEach((r,i)=>{const o=AC.createOscillator(),g=AC.createGain();o.type='sine';o.frequency.value=f*r;env(g,t,.001,vol/(1+i*1.6),.09/(1+i*.5),3);o.connect(g).connect(out);o.start(t);o.stop(t+.4);});
+  const n=noiseSrc(t,.02,1.5),bp=AC.createBiquadFilter(),g=AC.createGain();bp.type='bandpass';bp.frequency.value=f*2;bp.Q.value=2;env(g,t,.001,vol*.5,.015,2);n.connect(bp).connect(g).connect(out);}
+// 筆が紙を擦る音：帯域ノイズが筆の動きに合わせてうねる
+function swish(t,dur,vol=.22,dry=0){const n=noiseSrc(t,dur+.3,1),bp=AC.createBiquadFilter(),hp=AC.createBiquadFilter(),g=AC.createGain();bp.type='bandpass';bp.Q.value=.9;hp.type='highpass';hp.frequency.value=500;
+  bp.frequency.setValueAtTime(700,t);bp.frequency.linearRampToValueAtTime(2400,t+dur*.35);bp.frequency.linearRampToValueAtTime(1300+dry*1800,t+dur);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+Math.min(.06,dur*.2));g.gain.setValueAtTime(vol*.8,t+dur*.7);g.gain.linearRampToValueAtTime(vol*(.4+dry*.6),t+dur);g.gain.setTargetAtTime(0,t+dur,.05);
+  n.connect(hp).connect(bp).connect(g).connect(bus(.25));
+  // かすれ：毛先がはじく細かい音
+  if(dry>0){const k=AC.createBufferSource();k.buffer=AU.noise;k.playbackRate.value=2.4;const kh=AC.createBiquadFilter(),kg=AC.createGain();kh.type='highpass';kh.frequency.value=5200;kg.gain.setValueAtTime(0,t+dur*.55);kg.gain.linearRampToValueAtTime(vol*.5*dry,t+dur*.85);kg.gain.setTargetAtTime(0,t+dur,.04);k.connect(kh).connect(kg).connect(bus(.2));k.start(t+dur*.5);k.stop(t+dur+.3);}}
+// 紙のこすれ・巻物が広がる音
+function paperSnd(t,dur,vol=.18){const n=noiseSrc(t,dur,1.3),hp=AC.createBiquadFilter(),bp=AC.createBiquadFilter(),g=AC.createGain();hp.type='highpass';hp.frequency.value=1500;bp.type='peaking';bp.frequency.value=4200;bp.gain.value=6;
+  g.gain.setValueAtTime(0,t);let tt=t;while(tt<t+dur){const a=vol*(.3+Math.random()*.7)*Math.sin(Math.PI*(tt-t)/dur);g.gain.linearRampToValueAtTime(a,tt+.03);tt+=.04+Math.random()*.07;}g.gain.linearRampToValueAtTime(0,t+dur);n.connect(hp).connect(bp).connect(g).connect(bus(.35));}
+// 空気・笙のような和音のうねり
+function pad(t,dur,vol=.08,notes=[440,493.9,659.3,740]){const out=bus(.7);notes.forEach((f,i)=>{[0,1].forEach(j=>{const o=AC.createOscillator(),g=AC.createGain(),lp=AC.createBiquadFilter();o.type='sawtooth';o.frequency.value=f*(j?1.004:.997);lp.type='lowpass';lp.frequency.setValueAtTime(400,t);lp.frequency.linearRampToValueAtTime(1800,t+dur*.6);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol/notes.length,t+dur*.45);g.gain.setValueAtTime(vol/notes.length,t+dur*.7);g.gain.linearRampToValueAtTime(0,t+dur);o.connect(lp).connect(g).connect(out);o.start(t);o.stop(t+dur+.1);});});
+  const n=noiseSrc(t,dur,.5),lp=AC.createBiquadFilter(),g=AC.createGain();lp.type='lowpass';lp.frequency.value=600;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol*1.2,t+dur*.5);g.gain.linearRampToValueAtTime(0,t+dur);n.connect(lp).connect(g).connect(out);}
+// 銅鑼（伝説用）
+function gong(t,vol=.5){const out=bus(.7);[[110,1,6],[143,.7,5],[187,.55,4.5],[247,.4,4],[331,.3,3],[449,.2,2.4],[612,.12,1.8]].forEach(([f,a,d])=>{const o=AC.createOscillator(),g=AC.createGain();o.frequency.setValueAtTime(f*.98,t);o.frequency.linearRampToValueAtTime(f,t+.8);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol*a*.35,t+.02);g.gain.linearRampToValueAtTime(vol*a*.5,t+.6);g.gain.setTargetAtTime(0,t+.6,d/3);o.connect(g).connect(out);o.start(t);o.stop(t+d+1);});taiko(t,vol*.6,.8);}
+// 都節音階（日本の陰旋法）
+const MIYAKO=[293.7,311.1,392,440,466.2,587.3,622.3,784,880,932.3];
+// ---- 書いている最中：指の速さに合わせて筆が紙を擦る ----
+const PEN={};
+function penDown(){if(!ok())return;const t=AC.currentTime;wood(t,520,.07,.15);
+  const n=AC.createBufferSource();n.buffer=AU.noise;n.loop=true;const hp=AC.createBiquadFilter(),bp=AC.createBiquadFilter(),g=AC.createGain();hp.type='highpass';hp.frequency.value=600;bp.type='bandpass';bp.Q.value=.7;bp.frequency.value=1600;g.gain.value=0;
+  n.connect(hp).connect(bp).connect(g).connect(bus(.2));n.start();PEN.n=n;PEN.g=g;PEN.bp=bp;}
+function penMove(v){if(!PEN.g||!ok())return;const t=AC.currentTime,s=Math.min(1,v/2.2);PEN.g.gain.setTargetAtTime(.02+s*.16,t,.04);PEN.bp.frequency.setTargetAtTime(1100+s*2200,t,.06);}
+function penUp(){if(!PEN.g)return;const t=AC.currentTime;PEN.g.gain.setTargetAtTime(0,t,.05);const n=PEN.n;setTimeout(()=>{try{n.stop();}catch(e){}},400);PEN.g=null;}
 const sfx={
- tick(p){if(!AC)return;tone(500+p*900,AC.currentTime,.03,'triangle',.05);},
- don(){if(!AC||!soundOn)return;const t=AC.currentTime;tone(110,t,.35,'sine',.7,38);
-   const n=AC.createBuffer(1,AC.sampleRate*.12,AC.sampleRate),d=n.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length)**2;
-   const s=AC.createBufferSource(),fl=AC.createBiquadFilter(),g=AC.createGain();s.buffer=n;fl.type='lowpass';fl.frequency.value=900;g.gain.value=.5;s.connect(fl).connect(g).connect(AC.destination);s.start(t);},
- chime(){if(!AC)return;const t=AC.currentTime;[784,988,1175,1568,1976].forEach((f,i)=>{tone(f,t+i*.09,1.2,'sine',.13);tone(f*2,t+i*.09,.6,'sine',.03);});}};
+ // 筆で仕上げる：拍子木で開始
+ convertStart(){if(!ok())return;const t=AC.currentTime;wood(t,780,.45,.5);wood(t+.16,820,.5,.5);},
+ // 1画ごとの筆の音（長さ・かすれに応じて）
+ stroke(dur,kind){if(!ok())return;const harai=kind==='左払い'||kind==='右払い'||kind==='はね'||kind==='提';swish(AC.currentTime,Math.max(.12,dur),.2,harai?.8:.15);if(!harai&&kind!=='点'){const t=AC.currentTime+dur;wood(t,300,.05,.2);}},
+ // 表装：巻物が広がり、空気が満ち、琴が鳴る
+ reveal(dur){if(!ok())return;const t=AC.currentTime,d=dur/1000;paperSnd(t,Math.min(1.4,d*.4),.16);pad(t+.2,d*1.1,.07);
+   const seq=[0,2,3,5,7,8];seq.forEach((k,i)=>koto(MIYAKO[k],t+d*.35+i*.16,.22));taiko(t+d*.82,.35,1.15);wood(t+d*.86,1400,.12,.4);},
+ // ドラムロール：太鼓の連打がだんだん強く
+ tick(p){if(!ok())return;const t=AC.currentTime;taiko(t,.06+p*.18,1.6-p*.4);if(Math.random()<.35)wood(t+.02,1200+p*600,.03,.2);},
+ // 判子：大太鼓＋木の音＋琴の締め
+ don(){if(!ok())return;const t=AC.currentTime;taiko(t,.95,.9);wood(t,600,.25,.4);koto(MIYAKO[0]/2,t+.05,.25,.6);koto(MIYAKO[3]/2,t+.07,.18,.6);},
+ // 特殊鑑定：りんの響き＋琴のグリッサンド＋笙
+ chime(){if(!ok())return;const t=AC.currentTime;rin(880,t,.14,5);rin(1318,t+.5,.09,4);MIYAKO.forEach((f,i)=>koto(f,t+.15+i*.055,.16,.6));pad(t+.3,3.5,.06,[587.3,659.3,880,987.8]);},
+ legend(){if(!ok())return;const t=AC.currentTime;gong(t,.7);rin(660,t+.8,.16,6);MIYAKO.slice().reverse().forEach((f,i)=>koto(f,t+1+i*.07,.15,.6));}};
 $('sound').textContent=soundOn?'音あり':'音なし';
-$('sound').onclick=()=>{soundOn=!soundOn;$('sound').textContent=soundOn?'音あり':'音なし';try{localStorage.setItem('ippitsu-sound',soundOn?'on':'off');}catch(e){}unlockAudio();};
+$('sound').onclick=()=>{soundOn=!soundOn;$('sound').textContent=soundOn?'音あり':'音なし';try{localStorage.setItem('ippitsu-sound',soundOn?'on':'off');}catch(e){}unlockAudio();if(AU.out)AU.out.gain.setTargetAtTime(soundOn?1:0,AC.currentTime,.05);if(soundOn&&AC)wood(AC.currentTime,900,.2);};
 // ===== 鑑定額のドラムロール → 判子ドン =====
 function priceRoll(pr,price,special){
   const num=document.createElement('span');num.className='num';num.textContent='¥0';const st=document.createElement('small');st.textContent='鑑定済';st.className='seal';pr.textContent='';pr.append(num,st);
@@ -615,13 +685,13 @@ function priceRoll(pr,price,special){
 }
 function specialFx(cert){
   const fl=document.createElement('div');fl.className='flash';document.body.append(fl);setTimeout(()=>fl.remove(),1700);
-  cert.classList.add('glow');sfx.chime();
+  cert.classList.add('glow');lastLegend?sfx.legend():sfx.chime();
   for(let i=0;i<18;i++){const s=document.createElement('i');s.className='spark';s.style.left=(10+Math.random()*80)+'%';s.style.top=(5+Math.random()*45)+'%';s.style.animationDelay=(Math.random()*.6)+'s';document.body.append(s);setTimeout(()=>s.remove(),2200);}
 }
 function appraiseAndMount(){
-  const r=judge(),a=appraise(r);let id=chooseScroll(r);a.special=SPECIAL[id]||null;phase='done';
+  const r=judge(),a=appraise(r);let id=chooseScroll(r);lastLegend=false;a.special=SPECIAL[id]||null;phase='done';
   // 1万回に1回の「伝説の一字」：鑑定額10億円
-  if(!r.B.nonji&&r.score>=50&&Math.random()<1/10000){id='dragon';a.legend=true;a.price=1000000000;a.rank='伝説';a.name='伝・書聖（真筆）';a.era='時代を超越';
+  if(!r.B.nonji&&r.score>=50&&Math.random()<1/10000){id='dragon';a.legend=true;lastLegend=true;a.price=1000000000;a.rank='伝説';a.name='伝・書聖（真筆）';a.era='時代を超越';
     a.special={title:'伝説の一字',bonus:'鑑定額 10億円',line:'……長生きはするものですな。生涯に一度、出会えるかどうかの一字です。'};}
   else if(a.special){a.price*=3;a.special={...a.special,bonus:'鑑定額 3倍'};} // 特殊鑑定は鑑定額3倍
   reveal(id,ok=>{if(!ok){mount();}document.body.classList.add('result');if(sc&&ok)requestAnimationFrame(()=>{layoutScene();drawScene(1);});showCard(r,a);});
